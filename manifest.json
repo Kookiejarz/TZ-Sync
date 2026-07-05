@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "TZ Sync",
+  "version": "1.0.0",
+  "description": "Detect the time zone associated with your public IP address and automatically override the time zone displayed on the web page in the browser.",
+  "permissions": ["alarms", "storage", "debugger", "tabs"],
+  "host_permissions": ["https://ipinfo.io/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "TZ Sync",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  }
+}

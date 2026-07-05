@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="popup.css" />
+  <title>TZ Sync</title>
+</head>
+<body class="board">
+  <header class="topbar">
+    <div class="brand"><span class="tzmark">TZ</span> SYNC</div>
+    <div class="top-right">
+      <button id="theme" class="theme" title="Theme"><span class="ico">🖥</span><span id="themeText">AUTO</span></button>
+      <button id="lang" class="lang" title="中 / EN">EN</button>
+      <div id="status" class="status off"><span class="dot"></span><span id="statusText">OFF</span></div>
+      <button id="power" class="power" title="启用 / 禁用自动切换" aria-label="启用或禁用">⏻</button>
+    </div>
+  </header>
+
+  <section class="ticket" aria-label="时区位移">
+    <div class="leg from">
+      <div class="leg-label">FROM</div>
+      <div class="leg-body">
+        <img id="fromFlag" class="flag" alt="" />
+        <div class="to-text">
+          <div id="fromTz" class="tz">—</div>
+          <div class="sub">
+            <div id="fromOff" class="flaps" aria-hidden="true"></div>
+            <span id="fromTime" class="clock">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="route">
+      <span class="route-arrow">↓</span>
+      <span class="route-path"><span class="route-plane">✈</span></span>
+    </div>
+
+    <div class="leg to">
+      <div class="leg-label">TO</div>
+      <div class="leg-body">
+        <img id="flag" class="flag" alt="" />
+        <div class="to-text">
+          <div id="toTz" class="tz">—</div>
+          <div class="sub">
+            <div id="toOff" class="flaps" aria-hidden="true"></div>
+            <span id="toTime" class="clock">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="readout">
+    <div class="ro-row"><span class="ro-k">NOW</span><span id="nowTz" class="ro-v">—</span></div>
+    <div class="ro-row"><span class="ro-k">IP</span><span id="ipLine" class="ro-v">—</span></div>
+  </div>
+
+  <div id="hint" class="hint"></div>
+  <div id="errline" class="errline"></div>
+
+  <footer class="foot">
+    <div class="foot-top">
+      <span id="updated" class="updated">never synced</span>
+      <button id="pollNow" class="check">Check now</button>
+    </div>
+
+    <details class="config">
+      <summary id="cfgSummary">settings</summary>
+      <div class="cfg-row">
+        <label id="tokenLabel" for="token">ipinfo token</label>
+        <div class="inline">
+          <input id="token" type="text" placeholder="paste token" />
+          <button id="saveToken">save</button>
+        </div>
+      </div>
+      <div class="cfg-row">
+        <label id="intervalLabel" for="interval">check interval</label>
+        <div class="inline">
+          <input id="interval" type="number" min="1" step="1" />
+          <span id="unit" class="unit">min</span>
+          <button id="saveInterval">save</button>
+        </div>
+      </div>
+    </details>
+  </footer>
+
+  <script src="tz-country.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
