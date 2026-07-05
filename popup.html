@@ -37,8 +37,8 @@
       <span class="route-path"><span class="route-plane">✈</span></span>
     </div>
 
-    <div class="leg to">
-      <div class="leg-label">TO</div>
+    <div id="toLeg" class="leg to tappable" role="button" tabindex="0" title="点击选择时区">
+      <div class="leg-label">TO<span id="toBadge" class="mode-badge"></span></div>
       <div class="leg-body">
         <img id="flag" class="flag" alt="" />
         <div class="to-text">
@@ -48,9 +48,20 @@
             <span id="toTime" class="clock">—</span>
           </div>
         </div>
+        <span class="edit-hint" aria-hidden="true">✎</span>
       </div>
     </div>
   </section>
+
+  <div id="picker" class="picker" hidden>
+    <div class="picker-panel">
+      <div class="picker-head">
+        <input id="pickerSearch" class="picker-search" type="text" placeholder="search city / zone" autocomplete="off" />
+        <button id="pickerClose" class="picker-close" title="关闭">✕</button>
+      </div>
+      <div id="pickerList" class="picker-list"></div>
+    </div>
+  </div>
 
   <div class="readout">
     <div class="ro-row"><span class="ro-k">NOW</span><span id="nowTz" class="ro-v">—</span></div>

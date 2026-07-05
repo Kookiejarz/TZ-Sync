@@ -11,6 +11,8 @@ async function getState() {
     enabled: false,
     token: '',
     intervalMinutes: DEFAULT_POLL_MINUTES,
+    mode: 'auto', // 'auto'(IP 自动检测) | 'manual'(用户手动指定)
+    manualTz: null, // 手动模式下用户选定的 IANA 时区
     appliedTz: null,
     detected: null, // { ip, city, country, timezone }
     localTz: null,
@@ -172,6 +174,20 @@ async function poll() {
   // 无论是否启用都记录本地时区。
   await setState({ localTz });
 
+  // 手动模式：不查 IP（无需 token），直接应用用户选定的时区。
+  if (state.mode === 'manual') {
+    await setState({ lastError: null, lastUpdated: Date.now() });
+    if (!state.enabled) return; // 关闭时不覆盖
+    const tz = state.manualTz;
+    if (!tz) return;
+    const currentTz = state.appliedTz ?? localTz;
+    if (tz !== currentTz) {
+      await setState({ appliedTz: tz });
+    }
+    await applyTzToAllTabs(tz);
+    return;
+  }
+
   if (!state.token) {
     await setState({ lastError: '未配置 token', lastUpdated: Date.now() });
     return;
@@ -289,6 +305,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     } else if (msg.type === 'set-enabled') {
       await setState({ enabled: msg.enabled });
       await onEnabledChanged(msg.enabled);
+      sendResponse({ ok: true });
+    } else if (msg.type === 'set-mode') {
+      // 切换 auto/manual；manual 时附带选定的时区。
+      const patch = { mode: msg.mode === 'manual' ? 'manual' : 'auto' };
+      if (patch.mode === 'manual') patch.manualTz = msg.tz || null;
+      await setState(patch);
+      // 立即生效：重新走一遍 poll（内部按 mode 分支）。
+      await poll();
       sendResponse({ ok: true });
     } else if (msg.type === 'set-token') {
       await setState({ token: msg.token });

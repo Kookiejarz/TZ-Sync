@@ -11,10 +11,16 @@ const els = {
   fromOff: document.getElementById('fromOff'),
   fromFlag: document.getElementById('fromFlag'),
   fromTime: document.getElementById('fromTime'),
+  toLeg: document.getElementById('toLeg'),
+  toBadge: document.getElementById('toBadge'),
   toTz: document.getElementById('toTz'),
   toOff: document.getElementById('toOff'),
   flag: document.getElementById('flag'),
   toTime: document.getElementById('toTime'),
+  picker: document.getElementById('picker'),
+  pickerSearch: document.getElementById('pickerSearch'),
+  pickerClose: document.getElementById('pickerClose'),
+  pickerList: document.getElementById('pickerList'),
   routePath: document.querySelector('.route-path'),
   nowTz: document.getElementById('nowTz'),
   ipLine: document.getElementById('ipLine'),
@@ -55,7 +61,13 @@ const I18N = {
     hintToken: '展开下方设置，填入 ipinfo token 后即可检测',
     hintOff: '自动切换已关闭 · 点右上角电源键启用',
     hintSynced: '浏览器网页时区已随你的 IP 同步',
-    hintWait: '正在检测你的公网 IP 归属地…'
+    hintWait: '正在检测你的公网 IP 归属地…',
+    hintManual: '手动指定时区中 · 点“TO”可更换或切回自动',
+    badgeManual: '手动',
+    pickerAuto: '自动检测(IP)',
+    pickerPh: '搜索城市 / 时区',
+    pickerEmpty: '无匹配结果',
+    toTitle: '点击选择时区'
   },
   en: {
     langBtn: '中',
@@ -79,7 +91,13 @@ const I18N = {
     hintToken: 'Open settings below and add your ipinfo token to start',
     hintOff: 'Auto-switch is off · tap the power button to enable',
     hintSynced: 'Your browser timezone now matches your IP',
-    hintWait: 'Detecting your public IP location…'
+    hintWait: 'Detecting your public IP location…',
+    hintManual: 'Manual timezone · tap “TO” to change or go auto',
+    badgeManual: 'MANUAL',
+    pickerAuto: 'Auto (IP)',
+    pickerPh: 'search city / zone',
+    pickerEmpty: 'no match',
+    toTitle: 'Tap to choose a timezone'
   }
 };
 
@@ -142,11 +160,16 @@ function localTime12(tz) {
   }
 }
 
+// 手动模式用 manualTz，否则用检测到的时区
+function destTzOf(s) {
+  if (!s) return null;
+  return s.mode === 'manual' ? s.manualTz : (s.detected && s.detected.timezone);
+}
+
 // 刷新两地当地时钟（每分钟/渲染时调用）
 function tickClocks() {
   els.fromTime.textContent = localTime12(lastState.localTz);
-  const dtz = lastState.detected && lastState.detected.timezone;
-  els.toTime.textContent = localTime12(dtz);
+  els.toTime.textContent = localTime12(destTzOf(lastState));
 }
 
 // IANA 时区 -> ISO2 国家码（tz-country.js 提供）
@@ -236,16 +259,19 @@ function landPlane() {
 function computeStatus(s) {
   if (s.lastError) return { t: t().status.err, cls: 'err' };
   if (!s.enabled) return { t: t().status.off, cls: 'off' };
-  const detected = s.detected && s.detected.timezone;
-  if (!detected) return { t: t().status.wait, cls: 'wait' };
+  const dest = destTzOf(s);
+  if (!dest) return { t: t().status.wait, cls: 'wait' };
   const effective = s.appliedTz || s.localTz;
-  if (detected !== effective) return { t: t().status.syncing, cls: 'wait' };
+  if (dest !== effective) return { t: t().status.syncing, cls: 'wait' };
   return { t: t().status.ok, cls: 'ok' };
 }
 
 function computeHint(s) {
   if (detectingActive) return t().hintWait; // 正在检测优先提示
   if (s.lastError) return ''; // 错误在 errline 单独显示
+  if (s.mode === 'manual') {
+    return s.enabled ? t().hintManual : t().hintOff;
+  }
   if (!s.token) return t().hintToken;
   if (!s.enabled) return t().hintOff;
   const detected = s.detected && s.detected.timezone;
@@ -263,6 +289,7 @@ function applyStaticLang() {
   els.token.placeholder = t().tokenPh;
   els.intervalLabel.textContent = t().intervalLabel;
   els.unit.textContent = t().unit;
+  els.pickerSearch.placeholder = t().pickerPh;
   if (!els.pollNow.disabled) els.pollNow.textContent = t().check;
   if (els.saveToken.textContent !== '' && els.saveToken.dataset.saved !== '1') {
     els.saveToken.textContent = t().save;
@@ -287,20 +314,26 @@ function render(state) {
   setFlaps(els.fromOff, offsetLabel(state.localTz));
   setFlag(els.fromFlag, iso2ForTz(state.localTz));
 
-  // TO = 检测到的时区
+  // TO = 手动模式用 manualTz，否则用检测到的时区
+  const isManual = state.mode === 'manual';
   const d = state.detected;
-  const detectedTz = d && d.timezone;
-  els.toTz.textContent = detectedTz || '—';
-  setFlaps(els.toOff, offsetLabel(detectedTz));
-  // 国旗优先用 ipinfo 的 country，回退用时区映射
-  const toIso = (d && d.country) || iso2ForTz(detectedTz);
+  const destTz = destTzOf(state);
+  els.toTz.textContent = destTz || '—';
+  setFlaps(els.toOff, offsetLabel(destTz));
+  // 国旗：自动模式优先用 ipinfo 的 country，其余用时区映射
+  const toIso = (!isManual && d && d.country) || iso2ForTz(destTz);
   setFlag(els.flag, toIso);
 
-  // 检测到的时区变化时，让飞机落位一趟（检测中由回调统一收尾，避免打断扫掠）
-  if (!firstRender && !detectingActive && detectedTz && detectedTz !== lastDetectedTz) {
+  // 手动模式徽标
+  els.toBadge.textContent = isManual ? t().badgeManual : '';
+  els.toBadge.classList.toggle('show', isManual);
+  els.toLeg.title = t().toTitle;
+
+  // 目的地时区变化时，让飞机落位一趟（检测中由回调统一收尾，避免打断扫掠）
+  if (!firstRender && !detectingActive && destTz && destTz !== lastDetectedTz) {
     settlePlane();
   }
-  lastDetectedTz = detectedTz;
+  lastDetectedTz = destTz;
 
   // NOW = 当前生效的浏览器时区
   els.nowTz.textContent = state.appliedTz || state.localTz || '—';
@@ -396,6 +429,108 @@ els.saveInterval.addEventListener('click', () => {
     if (resp && resp.minutes) els.interval.value = resp.minutes;
     flashSaved(els.saveInterval);
   });
+});
+
+// ---- 时区选择浮层 ----
+
+// 全部 IANA 时区（缓存）。city = 末段人类可读名，用于搜索/展示。
+let TZ_LIST = null;
+function getTzList() {
+  if (TZ_LIST) return TZ_LIST;
+  let zones = [];
+  try {
+    zones = Intl.supportedValuesOf('timeZone');
+  } catch (e) {
+    zones = [];
+  }
+  TZ_LIST = zones.map((tz) => ({
+    tz,
+    city: tz.split('/').pop().replace(/_/g, ' ')
+  }));
+  return TZ_LIST;
+}
+
+function pkFlag(tz) {
+  const iso = iso2ForTz(tz);
+  if (!iso) return '<span class="pk-flag ph"></span>';
+  return `<img class="pk-flag" src="https://flagcdn.com/w20/${iso.toLowerCase()}.png" alt="" />`;
+}
+
+function renderPicker(query) {
+  const q = (query || '').trim().toLowerCase();
+  const list = els.pickerList;
+  list.innerHTML = '';
+
+  // 无搜索词时，顶部显示“切回自动检测”项
+  if (!q) {
+    const auto = document.createElement('button');
+    auto.className = 'pk-row pk-auto' + (lastState.mode !== 'manual' ? ' active' : '');
+    auto.innerHTML = `<span class="pk-city">↺ ${t().pickerAuto}</span><span class="pk-zone"></span><span class="pk-off">IP</span>`;
+    auto.addEventListener('click', selectAuto);
+    list.appendChild(auto);
+  }
+
+  const items = getTzList()
+    .filter((z) => !q || z.tz.toLowerCase().includes(q) || z.city.toLowerCase().includes(q))
+    .slice(0, 80);
+
+  for (const z of items) {
+    const row = document.createElement('button');
+    const active = lastState.mode === 'manual' && lastState.manualTz === z.tz;
+    row.className = 'pk-row' + (active ? ' active' : '');
+    row.innerHTML =
+      `${pkFlag(z.tz)}<span class="pk-city">${z.city}</span>` +
+      `<span class="pk-zone">${z.tz}</span><span class="pk-off">${offsetLabel(z.tz)}</span>`;
+    row.addEventListener('click', () => selectTz(z.tz));
+    list.appendChild(row);
+  }
+
+  if (q && !items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'pk-empty';
+    empty.textContent = t().pickerEmpty;
+    list.appendChild(empty);
+  }
+}
+
+function openPicker() {
+  els.picker.hidden = false;
+  els.pickerSearch.value = '';
+  renderPicker('');
+  requestAnimationFrame(() => els.pickerSearch.focus());
+}
+
+function closePicker() {
+  els.picker.hidden = true;
+}
+
+function selectTz(tz) {
+  chrome.runtime.sendMessage({ type: 'set-mode', mode: 'manual', tz }, () => {
+    closePicker();
+    landPlane();
+  });
+}
+
+function selectAuto() {
+  chrome.runtime.sendMessage({ type: 'set-mode', mode: 'auto' }, () => {
+    closePicker();
+  });
+}
+
+els.toLeg.addEventListener('click', openPicker);
+els.toLeg.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    openPicker();
+  }
+});
+els.pickerClose.addEventListener('click', closePicker);
+els.pickerSearch.addEventListener('input', () => renderPicker(els.pickerSearch.value));
+els.picker.addEventListener('click', (e) => {
+  if (e.target === els.picker) closePicker(); // 点遮罩关闭
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !els.picker.hidden) closePicker();
 });
 
 // storage 变化时实时刷新

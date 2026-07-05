@@ -1,0 +1,71 @@
+name: Build Extension
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  EXT_FILES: >-
+    manifest.json
+    background.js
+    popup.html
+    popup.css
+    popup.js
+    tz-country.js
+    icon16.png
+    icon32.png
+    icon48.png
+    icon128.png
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate manifest JSON
+        run: python3 -m json.tool manifest.json > /dev/null
+
+      - name: Syntax-check JavaScript
+        run: |
+          for f in background.js popup.js tz-country.js; do
+            echo "checking $f"
+            node --check "$f"
+          done
+
+      - name: Verify required files exist
+        run: |
+          missing=0
+          for f in $EXT_FILES; do
+            if [ ! -f "$f" ]; then echo "::error::missing $f"; missing=1; fi
+          done
+          [ "$missing" -eq 0 ]
+
+      - name: Read version from manifest
+        id: meta
+        run: echo "version=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')" >> "$GITHUB_OUTPUT"
+
+      - name: Package extension
+        run: |
+          mkdir -p dist
+          zip -j "dist/tz-sync-${{ steps.meta.outputs.version }}.zip" $EXT_FILES
+          ls -l dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tz-sync-${{ steps.meta.outputs.version }}
+          path: dist/*.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*.zip
