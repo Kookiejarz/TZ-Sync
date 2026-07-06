@@ -35,7 +35,13 @@ const els = {
   intervalLabel: document.getElementById('intervalLabel'),
   interval: document.getElementById('interval'),
   unit: document.getElementById('unit'),
-  saveInterval: document.getElementById('saveInterval')
+  saveInterval: document.getElementById('saveInterval'),
+  rulesLabel: document.getElementById('rulesLabel'),
+  rulesList: document.getElementById('rulesList'),
+  addRule: document.getElementById('addRule'),
+  ip2kLabel: document.getElementById('ip2kLabel'),
+  ip2key: document.getElementById('ip2key'),
+  saveIp2key: document.getElementById('saveIp2key')
 };
 
 const I18N = {
@@ -67,7 +73,13 @@ const I18N = {
     pickerAuto: '自动检测(IP)',
     pickerPh: '搜索城市 / 时区',
     pickerEmpty: '无匹配结果',
-    toTitle: '点击选择时区'
+    toTitle: '点击选择时区',
+    rulesLabel: '站点规则',
+    addRule: '+ 添加规则',
+    ruleDel: '删除',
+    ruleDomainPh: '域名，如 openai.com',
+    ip2kLabel: 'ip2location key',
+    ip2kPh: '可选'
   },
   en: {
     langBtn: '中',
@@ -97,7 +109,13 @@ const I18N = {
     pickerAuto: 'Auto (IP)',
     pickerPh: 'search city / zone',
     pickerEmpty: 'no match',
-    toTitle: 'Tap to choose a timezone'
+    toTitle: 'Tap to choose a timezone',
+    rulesLabel: 'site rules',
+    addRule: '+ add rule',
+    ruleDel: 'remove',
+    ruleDomainPh: 'domain, e.g. openai.com',
+    ip2kLabel: 'ip2location key',
+    ip2kPh: 'optional'
   }
 };
 
@@ -290,6 +308,10 @@ function applyStaticLang() {
   els.intervalLabel.textContent = t().intervalLabel;
   els.unit.textContent = t().unit;
   els.pickerSearch.placeholder = t().pickerPh;
+  els.rulesLabel.textContent = t().rulesLabel;
+  els.addRule.textContent = t().addRule;
+  els.ip2kLabel.textContent = t().ip2kLabel;
+  els.ip2key.placeholder = t().ip2kPh;
   if (!els.pollNow.disabled) els.pollNow.textContent = t().check;
   if (els.saveToken.textContent !== '' && els.saveToken.dataset.saved !== '1') {
     els.saveToken.textContent = t().save;
@@ -338,10 +360,12 @@ function render(state) {
   // NOW = 当前生效的浏览器时区
   els.nowTz.textContent = state.appliedTz || state.localTz || '—';
 
-  // IP 行
+  // IP 行（含 AS 号：从 org "AS13335 Cloudflare, Inc." 里取前缀）
   if (d) {
     const place = [d.city, d.country].filter(Boolean).join(', ');
-    els.ipLine.textContent = [d.ip, place].filter(Boolean).join('  ·  ') || '—';
+    const asn = (d.org || '').match(/^AS\d+/)?.[0] || null;
+    els.ipLine.textContent =
+      [d.ip, asn, place].filter(Boolean).join('  ·  ') || '—';
   } else {
     els.ipLine.textContent = '—';
   }
@@ -358,6 +382,14 @@ function render(state) {
   }
   if (document.activeElement !== els.interval) {
     els.interval.value = state.intervalMinutes || 10;
+  }
+
+  // 站点规则：编辑中（焦点在列表内）不重建，避免打断输入
+  if (!els.rulesList.contains(document.activeElement)) {
+    renderRules(state.siteRules);
+  }
+  if (document.activeElement !== els.ip2key) {
+    els.ip2key.value = state.ip2locationKey || '';
   }
 
   applyStaticLang();
@@ -428,6 +460,120 @@ els.saveInterval.addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'set-interval', minutes }, (resp) => {
     if (resp && resp.minutes) els.interval.value = resp.minutes;
     flashSaved(els.saveInterval);
+  });
+});
+
+// ---- 站点规则编辑 ----
+
+const SOURCE_OPTS = [
+  ['ipinfo', 'ipinfo.io'],
+  ['ipme', 'ip.me'],
+  ['ip2location', 'ip2location.io']
+];
+
+// 从 DOM 收集规则；域名做清洗，空域名的行跳过。detectedTz 等按 domain+source 从旧状态里带过来。
+function collectRules() {
+  const rules = [];
+  els.rulesList.querySelectorAll('.rule-row').forEach((row) => {
+    const domain = row
+      .querySelector('.rule-domain')
+      .value.trim()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '')
+      .toLowerCase();
+    const source = row.querySelector('.rule-source').value;
+    if (!domain) return;
+    const prev = (lastState.siteRules || []).find(
+      (r) => r.domain === domain && r.source === source
+    ) || {};
+    rules.push({
+      domain,
+      source,
+      detectedIp: prev.detectedIp || null,
+      detectedTz: prev.detectedTz || null,
+      lastError: prev.lastError || null,
+      lastUpdated: prev.lastUpdated || null
+    });
+  });
+  return rules;
+}
+
+function saveRules() {
+  chrome.runtime.sendMessage({ type: 'set-site-rules', rules: collectRules() });
+}
+
+function ruleRow(rule) {
+  const row = document.createElement('div');
+  row.className = 'rule-row';
+
+  const dom = document.createElement('input');
+  dom.className = 'rule-domain';
+  dom.type = 'text';
+  dom.placeholder = t().ruleDomainPh;
+  dom.value = rule.domain || '';
+  dom.addEventListener('change', saveRules);
+
+  const sel = document.createElement('select');
+  sel.className = 'rule-source';
+  SOURCE_OPTS.forEach(([v, label]) => {
+    const o = document.createElement('option');
+    o.value = v;
+    o.textContent = label;
+    if ((rule.source || 'ipinfo') === v) o.selected = true;
+    sel.appendChild(o);
+  });
+  sel.addEventListener('change', saveRules);
+
+  const tz = document.createElement('span');
+  tz.className = 'rule-tz';
+  if (rule.lastError) {
+    tz.classList.add('err');
+    tz.textContent = '⚠';
+    tz.title = rule.lastError;
+  } else if (rule.detectedTz) {
+    const iso = iso2ForTz(rule.detectedTz);
+    if (iso) {
+      const img = document.createElement('img');
+      img.className = 'rule-flag';
+      img.src = `https://flagcdn.com/w20/${iso.toLowerCase()}.png`;
+      img.alt = '';
+      tz.appendChild(img);
+    }
+    const city = document.createElement('span');
+    city.textContent = rule.detectedTz.split('/').pop().replace(/_/g, ' ');
+    tz.appendChild(city);
+    tz.title = rule.detectedTz;
+  } else {
+    tz.textContent = '…';
+  }
+
+  const del = document.createElement('button');
+  del.className = 'rule-del';
+  del.textContent = '✕';
+  del.title = t().ruleDel;
+  del.addEventListener('click', () => {
+    row.remove();
+    saveRules();
+  });
+
+  row.append(dom, sel, tz, del);
+  return row;
+}
+
+function renderRules(rules) {
+  els.rulesList.innerHTML = '';
+  (rules || []).forEach((r) => els.rulesList.appendChild(ruleRow(r)));
+}
+
+els.addRule.addEventListener('click', () => {
+  const row = ruleRow({ source: 'ipinfo' });
+  els.rulesList.appendChild(row);
+  row.querySelector('.rule-domain').focus();
+});
+
+els.saveIp2key.addEventListener('click', () => {
+  chrome.runtime.sendMessage({ type: 'set-ip2location-key', key: els.ip2key.value.trim() }, () => {
+    flashSaved(els.saveIp2key);
   });
 });
 
