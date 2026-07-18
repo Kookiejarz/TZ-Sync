@@ -53,19 +53,34 @@ jobs:
         run: echo "version=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')" >> "$GITHUB_OUTPUT"
 
       - name: Package extension
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
           mkdir -p dist
-          zip -j "dist/tz-sync-${{ steps.meta.outputs.version }}.zip" $EXT_FILES
+          zip -j "dist/tz-sync-${VERSION}.zip" $EXT_FILES
+          ls -l dist
+
+      - name: Build signed crx
+        if: ${{ secrets.CRX_PRIVATE_KEY != '' }}
+        env:
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p stage
+          cp $EXT_FILES stage/
+          printf '%s' "$CRX_PRIVATE_KEY" > key.pem
+          npx --yes crx3 stage -p key.pem -o "dist/tz-sync-${VERSION}.crx"
+          rm -f key.pem
           ls -l dist
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: tz-sync-${{ steps.meta.outputs.version }}
-          path: dist/*.zip
+          path: dist/*
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/*.zip
+          files: dist/*
