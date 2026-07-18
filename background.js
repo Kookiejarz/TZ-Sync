@@ -184,23 +184,16 @@ async function applyTzForOneTab(tab, state) {
 }
 
 // 关闭时清理：对已附加标签页 detach，恢复系统时区。
+// 并行执行：popup 关闭后 SW 可能很快被回收，顺序 await 逐个跑容易被杀在半途，
+// 导致部分标签页未 detach、调试横幅残留。并行让所有 detach 尽快同时发出。
 async function detachAllTabs() {
-  // 复制一份，因为 detach 会修改集合。
-  const ids = Array.from(attachedTabs);
-  for (const tabId of ids) {
-    try {
-      await detachTab(tabId);
-    } catch (e) {
-      // 忽略
-    }
-  }
-  // 兜底：查询所有标签页也尝试 detach（应对 SW 回收后集合为空的情况）。
+  // 已追踪的 + 查询所有标签页（应对 SW 回收后集合为空的情况），去重后并行 detach。
   const tabs = await chrome.tabs.query({});
+  const ids = new Set(attachedTabs);
   for (const tab of tabs) {
-    if (tab.id != null) {
-      await detachTab(tab.id);
-    }
+    if (tab.id != null) ids.add(tab.id);
   }
+  await Promise.allSettled(Array.from(ids).map((tabId) => detachTab(tabId)));
 }
 
 
@@ -388,15 +381,20 @@ async function onEnabledChanged(enabled) {
 }
 
 
-chrome.runtime.onInstalled.addListener(async () => {
+// 启动时：enabled 才 poll；否则清理可能残留的调试会话（上次未干净 detach 的横幅）。
+async function onServiceWorkerStart() {
   await setupAlarm();
-  await poll();
-});
+  const state = await getState();
+  if (state.enabled) {
+    await poll();
+  } else {
+    await detachAllTabs();
+  }
+}
 
-chrome.runtime.onStartup.addListener(async () => {
-  await setupAlarm();
-  await poll();
-});
+chrome.runtime.onInstalled.addListener(onServiceWorkerStart);
+
+chrome.runtime.onStartup.addListener(onServiceWorkerStart);
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === ALARM_NAME) {
