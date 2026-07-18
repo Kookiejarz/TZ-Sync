@@ -26,6 +26,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HAS_CRX_KEY: ${{ secrets.CRX_PRIVATE_KEY != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -61,7 +63,7 @@ jobs:
           ls -l dist
 
       - name: Build signed crx
-        if: ${{ secrets.CRX_PRIVATE_KEY != '' }}
+        if: env.HAS_CRX_KEY == 'true'
         env:
           CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
           VERSION: ${{ steps.meta.outputs.version }}
